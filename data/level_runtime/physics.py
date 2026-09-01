@@ -89,6 +89,16 @@ class Physics:
             (context.powerup_group, self.handle_mario_x_powerup),
         ))
 
+    def start_shrink(self):
+        """Big Mario was hit: shrink, drop fire, and freeze the stage."""
+        mario = self.context.mario
+        setup.SFX['pipe'].play()
+        mario.fire = False
+        mario.y_vel = -1
+        mario.state = c.BIG_TO_SMALL
+        mario.in_transition_state = True
+        self.convert_fireflowers_to_mushrooms()
+
     def handle_mario_x_enemy(self, enemy):
         context = self.context
         mario = context.mario
@@ -96,11 +106,7 @@ class Physics:
             self.knock_out(
                 enemy, c.RIGHT, 100, (mario.rect.right, mario.rect.y))
         elif mario.big:
-            setup.SFX['pipe'].play()
-            mario.fire = False
-            mario.y_vel = -1
-            mario.state = c.BIG_TO_SMALL
-            self.convert_fireflowers_to_mushrooms()
+            self.start_shrink()
         elif not mario.hurt_invincible:
             mario.start_death_jump(context.game_info)
             context.state = c.FROZEN
@@ -115,10 +121,11 @@ class Physics:
         elif powerup.name == c.MUSHROOM:
             setup.SFX['powerup'].play()
             self.hud.add_score(1000, mario.rect.centerx, mario.rect.y - 20)
-            mario.y_vel = -1
-            mario.state = c.SMALL_TO_BIG
-            mario.in_transition_state = True
-            self.convert_mushrooms_to_fireflowers()
+            if not mario.big:
+                mario.y_vel = -1
+                mario.state = c.SMALL_TO_BIG
+                mario.in_transition_state = True
+                self.convert_mushrooms_to_fireflowers()
         elif powerup.name == c.LIFE_MUSHROOM:
             self.hud.spawn_score(powerup.rect.right, powerup.rect.y, c.ONEUP)
             context.game_info[c.LIVES] += 1
@@ -169,7 +176,7 @@ class Physics:
 
         elif shell.state == c.SHELL_SLIDE:
             if mario.big and not mario.invincible:
-                mario.state = c.BIG_TO_SMALL
+                self.start_shrink()
             elif mario.invincible:
                 self.knock_out(
                     shell, c.RIGHT, 200, (shell.rect.right, shell.rect.y))
@@ -211,11 +218,7 @@ class Physics:
             self.adjust_mario_for_y_shell_collisions(shell)
 
         elif powerup:
-            if powerup.name == c.STAR:
-                setup.SFX['powerup'].play()
-                powerup.kill()
-                mario.invincible = True
-                mario.invincible_start_timer = context.current_time
+            self.handle_mario_x_powerup(powerup)
 
         self.test_if_mario_is_falling()
 

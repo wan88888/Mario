@@ -1,11 +1,23 @@
 import os
+import sys
 
 import pygame as pg
 
 from . import constants as c
 
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+def project_root():
+    """Directory that contains resources/ and data/.
+
+    PyInstaller copies those folders into sys._MEIPASS; a normal
+    checkout uses the repository root two levels above this file.
+    """
+    if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
+        return sys._MEIPASS
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+
+
+PROJECT_ROOT = project_root()
 RESOURCES_DIR = os.path.join(PROJECT_ROOT, 'resources')
 
 keybinding = {

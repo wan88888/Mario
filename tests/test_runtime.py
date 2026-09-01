@@ -10,6 +10,7 @@ from data import constants as c
 from data import levels
 from data import setup
 from data import tools
+from data.components import mario
 from data.states.level import Level
 
 
@@ -162,6 +163,138 @@ class RuntimeSubsystemTests(unittest.TestCase):
         self.assertEqual(state.mario.rect.bottom, ground.rect.top)
         self.assertEqual(state.mario.y_vel, 0)
         self.assertEqual(state.mario.state, c.WALK)
+
+
+class NoKeys:
+    def __getitem__(self, key):
+        return False
+
+
+class MarioVisibilityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        setup.ensure_initialized()
+
+    @staticmethod
+    def advance(player, duration_ms, start=0.0):
+        current = start
+        game_info = {c.CURRENT_TIME: current}
+        keys = NoKeys()
+        while current < start + duration_ms:
+            current += c.FIXED_STEP_MS
+            game_info[c.CURRENT_TIME] = current
+            player.update(keys, game_info, [])
+        return current
+
+    def test_hurt_blink_never_leaves_a_transparent_frame(self):
+        player = mario.Mario()
+        player.current_time = 0
+        player.become_big()
+        player.fire = True
+        player.hurt_invincible = True
+        player.state = c.WALK
+
+        self.advance(player, 4000)
+
+        alphas = {image.get_alpha()
+                  for frames in player.all_images for image in frames}
+        self.assertEqual(player.image.get_alpha(), 255)
+        self.assertTrue(alphas <= {255, None}, alphas)
+
+    def test_second_fire_flower_still_completes(self):
+        player = mario.Mario()
+        player.current_time = 0
+        player.become_big()
+
+        player.state = c.BIG_TO_FIRE
+        end = self.advance(player, 1500)
+        self.assertNotEqual(player.state, c.BIG_TO_FIRE)
+
+        player.state = c.BIG_TO_FIRE
+        self.advance(player, 1500, end)
+        self.assertNotEqual(player.state, c.BIG_TO_FIRE)
+        self.assertFalse(player.in_transition_state)
+
+    def test_shrinking_finishes_even_with_a_stale_timer(self):
+        player = mario.Mario()
+        player.current_time = 0
+        player.become_big()
+        player.transition_timer = 1
+        player.state = c.BIG_TO_SMALL
+
+        self.advance(player, 1500, start=90000)
+
+        self.assertFalse(player.big)
+        self.assertFalse(player.in_transition_state)
+        self.assertNotEqual(player.state, c.BIG_TO_SMALL)
+
+
+class MarioHitAndPowerupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        setup.ensure_initialized()
+
+    def test_shell_hit_clears_fire_and_uses_small_frames(self):
+        from data.components import enemies as enemy_mod
+
+        state = Level()
+        state.startup(0, persist())
+        mario_sprite = state.mario
+        mario_sprite.become_big()
+        mario_sprite.fire = True
+
+        shell = enemy_mod.Koopa(x=mario_sprite.rect.x + 20)
+        shell.state = c.SHELL_SLIDE
+        shell.direction = c.LEFT
+        state.context.shell_group.add(shell)
+        state.physics.adjust_mario_for_x_shell_collisions(shell)
+
+        self.assertEqual(mario_sprite.state, c.BIG_TO_SMALL)
+        self.assertFalse(mario_sprite.fire)
+        self.assertTrue(mario_sprite.in_transition_state)
+
+        keys = NoKeys()
+        current = 0.0
+        while current < 1500:
+            current += c.FIXED_STEP_MS
+            state.simulate(keys, current)
+
+        self.assertFalse(mario_sprite.big)
+        self.assertFalse(mario_sprite.fire)
+        self.assertLess(mario_sprite.image.get_height(), 60)
+
+    def test_landing_on_mushroom_collects_it(self):
+        from data.components import powerups
+
+        state = Level()
+        state.startup(0, persist())
+        mushroom = powerups.Mushroom(
+            state.mario.rect.centerx, state.mario.rect.bottom - 20)
+        mushroom.state = c.SLIDE
+        state.context.powerup_group.add(mushroom)
+        state.mario.y_vel = 5
+        state.mario.rect.bottom = mushroom.rect.top + 2
+
+        state.physics.check_mario_y_collisions()
+
+        self.assertFalse(mushroom.alive())
+        self.assertEqual(state.mario.state, c.SMALL_TO_BIG)
+
+    def test_mushroom_while_already_big_does_not_replay_grow(self):
+        from data.components import powerups
+
+        state = Level()
+        state.startup(0, persist())
+        state.mario.become_big()
+        mushroom = powerups.Mushroom(state.mario.rect.centerx, state.mario.rect.y)
+        state.context.powerup_group.add(mushroom)
+        mushroom.rect.topleft = state.mario.rect.topleft
+
+        state.physics.handle_mario_x_powerup(mushroom)
+
+        self.assertNotEqual(state.mario.state, c.SMALL_TO_BIG)
+        self.assertTrue(state.mario.big)
+        self.assertFalse(mushroom.alive())
 
 
 if __name__ == '__main__':
